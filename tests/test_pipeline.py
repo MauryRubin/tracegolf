@@ -1,8 +1,27 @@
 import os
 import cv2
 import numpy as np
+import tracer.pipeline as pipeline
 from tracer.config import Point, TracerConfig
 from tracer.pipeline import process_video
+
+
+def _read_frames(path):
+    cap = cv2.VideoCapture(path)
+    frames = []
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            break
+        frames.append(f)
+    cap.release()
+    return frames
+
+
+def _has_yellow(frame_bgr) -> bool:
+    """True if the frame contains tracer-yellow pixels (BGR ~0,255,255)."""
+    yellow = (frame_bgr[:, :, 0] < 120) & (frame_bgr[:, :, 1] > 180) & (frame_bgr[:, :, 2] > 180)
+    return bool(yellow.sum() > 0)
 
 
 def test_process_video_creates_traced_output(synthetic_video):
@@ -28,3 +47,48 @@ def test_process_video_draws_colored_pixels(synthetic_video):
     # yellow tracer (BGR 0,255,255): some pixels with high G+R, low B
     yellowish = (last[:, :, 0] < 120) & (last[:, :, 1] > 180) & (last[:, :, 2] > 180)
     assert yellowish.sum() > 0
+
+
+def test_manual_impact_index_skips_autodetect(synthetic_video, monkeypatch):
+    path, seed, true_impact = synthetic_video
+
+    def boom(*args, **kwargs):
+        raise AssertionError("_detect_impact must not run when impact_index is given")
+
+    monkeypatch.setattr(pipeline, "_detect_impact", boom)
+    out = process_video(path, Point(*seed), TracerConfig(), impact_index=true_impact)
+    assert os.path.exists(out) and os.path.getsize(out) > 0
+
+
+def test_manual_impact_no_trace_before_impact(synthetic_video):
+    path, seed, true_impact = synthetic_video
+    out = process_video(path, Point(*seed), TracerConfig(), impact_index=true_impact)
+    frames = _read_frames(out)
+    # No tracer should appear on any frame before the chosen impact frame.
+    assert not any(_has_yellow(f) for f in frames[:true_impact])
+
+
+def test_autodetect_used_when_impact_index_none(synthetic_video, monkeypatch):
+    path, seed, _ = synthetic_video
+    calls = []
+    original = pipeline._detect_impact
+
+    def spy(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "_detect_impact", spy)
+    process_video(path, Point(*seed), TracerConfig(), impact_index=None)
+    assert calls, "auto-detect should run when no manual impact frame is supplied"
+
+
+def test_render_trace_draws_from_first_detection_frame():
+    from tracer.pipeline import _render_trace
+    from tests.conftest import gray_frame
+    frames = [gray_frame() for _ in range(20)]
+    detections = [(5, Point(60, 200)), (10, Point(120, 120)), (15, Point(180, 170))]
+    out = _render_trace(frames, detections, TracerConfig())
+    # Frames before the first detection are untouched objects; from it on, replaced.
+    assert out[4] is frames[4]
+    assert out[5] is not frames[5]
+    assert out[19] is not frames[19]
