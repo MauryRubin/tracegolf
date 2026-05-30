@@ -23,16 +23,35 @@ def read_video(path: str):
     return frames, float(fps), (w, h)
 
 
-def get_first_frame(path: str):
-    """Return the first frame as an RGB ndarray for display/click selection."""
+def frame_count(path: str) -> int:
+    """Return the number of frames in the video (>= 1), without decoding them all."""
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise ValueError(f"could not open video: {path}")
+    count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    cap.release()
+    return max(1, count)
+
+
+def get_frame(path: str, index: int):
+    """Return frame `index` as an RGB ndarray for display/click selection."""
+    if index < 0:
+        raise ValueError(f"frame index must be >= 0, got {index}")
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        raise ValueError(f"could not open video: {path}")
+    if index > 0:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, index)
     ok, frame = cap.read()
     cap.release()
     if not ok:
-        raise ValueError(f"could not read first frame: {path}")
+        raise ValueError(f"could not read frame {index} from: {path}")
     return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+
+def get_first_frame(path: str):
+    """Return the first frame as an RGB ndarray for display/click selection."""
+    return get_frame(path, 0)
 
 
 def write_video(frames, path: str, fps: float, size) -> str:
