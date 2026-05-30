@@ -81,3 +81,35 @@ def process_video(input_path, seed, config=TracerConfig(), impact_index=None,
     out_frames = _render_trace(frames, detections, config)
     report(0.9)
     return _write_output(input_path, out_frames, fps, size, report)
+
+
+def process_video_manual(input_path, anchors, config=TracerConfig(), progress_cb=None):
+    """Draw an arc through user-placed anchors: list[(frame_index, Point)].
+
+    Bypasses automatic detection entirely — the human supplies every anchor, so
+    the arc lies on the ball. Anchors are clamped to valid frames, sorted, and
+    de-duplicated per frame (last click on a frame wins). Requires >= 2 anchors
+    on distinct frames.
+    """
+    def report(p):
+        if progress_cb:
+            progress_cb(min(1.0, p))
+
+    if len(anchors) < 2:
+        raise ValueError("need at least 2 anchor points to draw an arc")
+
+    frames, fps, size = read_video(input_path)
+    n = len(frames)
+    report(0.25)
+
+    by_frame = {}
+    for i, p in anchors:
+        by_frame[max(0, min(int(i), n - 1))] = p
+    detections = sorted(by_frame.items())  # [(frame_index, Point), ...] ascending
+    if len(detections) < 2:
+        raise ValueError("anchors must span at least 2 distinct frames")
+    report(0.45)
+
+    out_frames = _render_trace(frames, detections, config)
+    report(0.9)
+    return _write_output(input_path, out_frames, fps, size, report)

@@ -92,3 +92,32 @@ def test_render_trace_draws_from_first_detection_frame():
     assert out[4] is frames[4]
     assert out[5] is not frames[5]
     assert out[19] is not frames[19]
+
+
+def test_process_video_manual_draws_arc_and_starts_at_first_anchor(synthetic_video):
+    from tracer.pipeline import process_video_manual
+    path, _, _ = synthetic_video
+    anchors = [(6, Point(60, 200)), (12, Point(130, 120)), (18, Point(200, 170))]
+    out = process_video_manual(path, anchors, TracerConfig())
+    frames = _read_frames(out)
+    assert not any(_has_yellow(f) for f in frames[:6])   # nothing before first anchor
+    assert any(_has_yellow(f) for f in frames[18:])       # arc visible after last anchor
+
+
+def test_process_video_manual_requires_two_distinct_frames(synthetic_video):
+    from tracer.pipeline import process_video_manual
+    import pytest
+    path, _, _ = synthetic_video
+    with pytest.raises(ValueError):
+        process_video_manual(path, [(5, Point(60, 200))], TracerConfig())
+    with pytest.raises(ValueError):
+        process_video_manual(path, [(5, Point(1, 1)), (5, Point(2, 2))], TracerConfig())
+
+
+def test_process_video_manual_sorts_and_clamps_anchors(synthetic_video):
+    from tracer.pipeline import process_video_manual
+    path, _, _ = synthetic_video
+    # Out of order + an out-of-range frame index that must clamp, not crash.
+    anchors = [(18, Point(200, 170)), (6, Point(60, 200)), (9999, Point(250, 200))]
+    out = process_video_manual(path, anchors, TracerConfig())
+    assert os.path.exists(out) and os.path.getsize(out) > 0
